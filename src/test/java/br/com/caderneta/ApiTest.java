@@ -1,6 +1,7 @@
 package br.com.caderneta;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.ByteArrayInputStream;
 import java.net.URI;
@@ -11,6 +12,7 @@ import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -214,6 +216,29 @@ class ApiTest {
         // sem dizer o tamanho antes
         var semTamanho = BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(grande.getBytes(StandardCharsets.UTF_8)));
         assertThat(new Pessoa().envia("POST", "/entrar", semTamanho).codigo).isEqualTo(413);
+    }
+
+    @Test
+    void numeroMaliciosoNaoPrendeOServidor() {
+        var l = new Loja();
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+            String numero = "1".repeat(15_000);
+            assertThat(l.cria("/servicos", "{\"nome\":\"x\",\"min\":30,\"preco\":\"" + numero + "x\"}").codigo).isEqualTo(400);
+            assertThat(l.cria("/profissionais", "{\"nome\":\"x\",\"comissao\":1e-5000000,\"dias\":[1]}").codigo).isEqualTo(400);
+            assertThat(l.cria("/servicos", "{\"nome\":\"x\",\"min\":30,\"preco\":1e900000000}").codigo).isEqualTo(400);
+        });
+    }
+
+    @Test
+    void dataAbsurdaESituacaoPorNumeroSaoRecusadas() {
+        var l = new Loja();
+        for (String dia : List.of("+5000000-01-01", "0001-01-01", "2100-01-01")) {
+            assertThat(l.cria("/gastos", Map.of("dia", dia, "desc", "x", "valor", 1)).codigo).as(dia).isEqualTo(400);
+        }
+        assertThat(l.cria("/horas", l.hora(LocalDate.of(9999, 12, 31), 600)).codigo).isEqualTo(400);
+        String id = l.cria("/horas", l.hora(HOJE, 600)).id();
+        assertThat(l.muda("/horas/" + id, l.hora(LocalDate.of(9999, 12, 31), 600)).codigo).isEqualTo(400);
+        assertThat(l.muda("/horas/" + id + "/status", "{\"status\":2,\"pag\":\"Pix\"}").codigo).isEqualTo(400);
     }
 
     @Test

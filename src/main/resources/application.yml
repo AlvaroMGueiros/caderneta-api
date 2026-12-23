@@ -27,6 +27,7 @@ spring:
     password: ${spring.datasource.password}
   jackson:
     default-property-inclusion: non_null
+    datatype.enum.fail-on-numbers-for-enums: true
 
 caderneta:
   # criar conta pela internet só quando você ligar
