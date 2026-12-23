@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          # banco descartável, só existe durante o teste
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5434:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Criar o dono do banco, sem superpoderes
+        run: |
+          psql -h 127.0.0.1 -p 5434 -U postgres \
+            -c "create role caderneta login createrole" \
+            -c "create database caderneta_teste owner caderneta"
+      - name: Compilar e testar
+        run: mvn --batch-mode --no-transfer-progress verify
