@@ -41,6 +41,7 @@ Erros vêm como `{"erro": "texto que pode ir pra tela"}`.
 | Rota | Para quê |
 |---|---|
 | `POST /api/conta`, `/api/entrar`, `/api/sair` | conta e sessão, em cookie `HttpOnly` |
+| `POST /api/senha` | troca a senha e derruba as outras sessões |
 | `GET /api/base` | tudo o que o painel mostra |
 | `PATCH /api/negocio` | nome, horário de funcionamento e meta |
 | `POST` e `PUT /api/clientes`, `/servicos`, `/profissionais` | cadastros |

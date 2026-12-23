@@ -1,6 +1,7 @@
 package br.com.caderneta.acesso;
 
 import java.util.Arrays;
+import java.util.Optional;
 
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -33,9 +34,10 @@ class Porteiro implements WebMvcConfigurer, HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest pedido, HttpServletResponse resposta, Object alvo) {
-        String codigo = codigo(pedido);
-        var negocio = codigo == null ? java.util.Optional.<java.util.UUID>empty() : acesso.negocioDa(codigo);
-        pedido.setAttribute("negocio", negocio.orElseThrow(() -> new Erro(HttpStatus.UNAUTHORIZED, "Entre na sua conta.")));
+        var quem = Optional.ofNullable(codigo(pedido)).flatMap(acesso::quemE)
+                .orElseThrow(() -> new Erro(HttpStatus.UNAUTHORIZED, "Entre na sua conta."));
+        pedido.setAttribute("negocio", quem.negocio());
+        pedido.setAttribute("usuario", quem.usuario());
         return true;
     }
 

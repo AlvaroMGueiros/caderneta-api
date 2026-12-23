@@ -207,6 +207,18 @@ class ApiTest {
         assertThat(new Pessoa().cria("/conta", Map.of("negocio", "Outra", "ramo", "pet", "email", "a@teste.local", "senha", "curta")).codigo).isEqualTo(400);
     }
 
+    @Test
+    void trocarSenhaDerrubaQuemEstavaDentro() {
+        var l = new Loja();
+        var intruso = l.novaAba();
+        assertThat(l.cria("/senha", Map.of("atual", "chute-errado-aqui", "nova", "senha-nova-de-teste")).codigo).isEqualTo(400);
+        assertThat(intruso.le("/base").codigo).isEqualTo(200);
+        assertThat(l.cria("/senha", Map.of("atual", "senha-de-teste", "nova", "senha-nova-de-teste")).codigo).isEqualTo(204);
+        assertThat(l.le("/base").codigo).as("quem trocou continua").isEqualTo(200);
+        assertThat(intruso.le("/base").codigo).as("os outros caem").isEqualTo(401);
+        assertThat(new Pessoa().cria("/entrar", Map.of("email", l.email, "senha", "senha-de-teste")).codigo).isEqualTo(401);
+    }
+
     /* ---------- pedidos feitos pra derrubar ---------- */
 
     @Test

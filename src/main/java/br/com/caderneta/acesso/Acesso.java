@@ -46,7 +46,7 @@ public class Acesso {
     }
 
     String criarConta(String negocio, Ramo ramo, String email, String senha) {
-        if (senha.getBytes(StandardCharsets.UTF_8).length > 72) throw Erro.invalido("Essa senha é longa demais.");
+        confereTamanho(senha);
         String hash = senhas.encode(senha);
         return banco.semNegocio(sql -> {
             UUID n = sql.sql("insert into negocios (nome, ramo, link) values (:nome, :ramo, :link) returning id")
@@ -61,8 +61,7 @@ public class Acesso {
     String entrar(String email, String senha) {
         var u = banco.semNegocio(sql -> sql.sql("select id, senha_hash from usuarios where email = :e").param("e", email(email))
                 .query((r, i) -> new Usuario(r.getObject("id", UUID.class), r.getString("senha_hash"))).optional());
-        boolean cabe = senha.getBytes(StandardCharsets.UTF_8).length <= 72;
-        boolean bate = senhas.matches(cabe ? senha : "", u.map(Usuario::senhaHash).orElse(senhaDeNinguem));
+        boolean bate = bate(senha, u.map(Usuario::senhaHash).orElse(senhaDeNinguem));
         if (u.isEmpty() || !bate) throw new Erro(HttpStatus.UNAUTHORIZED, "E-mail ou senha não conferem.");
         return banco.semNegocio(sql -> {
             sql.sql("delete from sessoes where vence_em < :agora").param("agora", agora()).update();
@@ -74,12 +73,39 @@ public class Acesso {
         banco.semNegocio(sql -> sql.sql("delete from sessoes where codigo_hash = :h").param("h", resumo(codigo)).update());
     }
 
-    /** De qual negócio é essa sessão, se ela ainda vale. */
-    Optional<UUID> negocioDa(String codigo) {
+    record Quem(UUID usuario, UUID negocio) {
+    }
+
+    /** Troca a senha e derruba todas as sessões, inclusive a de quem tenha entrado sem permissão. */
+    String trocarSenha(UUID usuario, String atual, String nova) {
+        confereTamanho(nova);
+        String hash = banco.semNegocio(sql -> sql.sql("select senha_hash from usuarios where id = :id").param("id", usuario).query(String.class).single());
+        if (!bate(atual, hash)) throw Erro.invalido("A senha atual não confere.");
+        String novo = senhas.encode(nova);
+        return banco.semNegocio(sql -> {
+            sql.sql("update usuarios set senha_hash = :h where id = :id").param("h", novo).param("id", usuario).update();
+            sql.sql("delete from sessoes where usuario_id = :id").param("id", usuario).update();
+            return abreSessao(sql, usuario);
+        });
+    }
+
+    /** De quem é essa sessão, se ela ainda vale. */
+    Optional<Quem> quemE(String codigo) {
         return banco.semNegocio(sql -> sql.sql("""
-                select u.negocio_id from sessoes s join usuarios u on u.id = s.usuario_id
+                select u.id, u.negocio_id from sessoes s join usuarios u on u.id = s.usuario_id
                 where s.codigo_hash = :h and s.vence_em > :agora""")
-                .param("h", resumo(codigo)).param("agora", agora()).query(UUID.class).optional());
+                .param("h", resumo(codigo)).param("agora", agora())
+                .query((r, i) -> new Quem(r.getObject("id", UUID.class), r.getObject("negocio_id", UUID.class))).optional());
+    }
+
+    /** O BCrypt só lê 72 bytes: acima disso, duas senhas diferentes passariam por iguais. */
+    private static void confereTamanho(String senha) {
+        if (senha.getBytes(StandardCharsets.UTF_8).length > 72) throw Erro.invalido("Essa senha é longa demais.");
+    }
+
+    private boolean bate(String senha, String hash) {
+        boolean cabe = senha.getBytes(StandardCharsets.UTF_8).length <= 72;
+        return senhas.matches(cabe ? senha : "", hash) && cabe;
     }
 
     private String abreSessao(JdbcClient sql, UUID usuario) {
