@@ -33,7 +33,6 @@ class Porteiro implements WebMvcConfigurer, HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest pedido, HttpServletResponse resposta, Object alvo) {
-        resposta.setHeader("Cache-Control", "no-store");
         String codigo = codigo(pedido);
         var negocio = codigo == null ? java.util.Optional.<java.util.UUID>empty() : acesso.negocioDa(codigo);
         pedido.setAttribute("negocio", negocio.orElseThrow(() -> new Erro(HttpStatus.UNAUTHORIZED, "Entre na sua conta.")));

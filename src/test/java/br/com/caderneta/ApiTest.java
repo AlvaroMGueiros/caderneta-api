@@ -2,12 +2,15 @@ package br.com.caderneta;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -67,9 +70,13 @@ class ApiTest {
         String cookie;
 
         Resposta manda(String metodo, String rota, Object corpo) {
+            return envia(metodo, rota, corpo == null ? BodyPublishers.noBody() : BodyPublishers.ofString(corpo instanceof String s ? s : json.writeValueAsString(corpo)));
+        }
+
+        Resposta envia(String metodo, String rota, BodyPublisher corpo) {
             try {
                 var p = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + porta + "/api" + rota))
-                        .method(metodo, corpo == null ? BodyPublishers.noBody() : BodyPublishers.ofString(corpo instanceof String s ? s : json.writeValueAsString(corpo)))
+                        .method(metodo, corpo)
                         .header("Content-Type", "application/json");
                 if (cookie != null) p.header("Cookie", cookie);
                 var r = http.send(p.build(), BodyHandlers.ofString());
@@ -196,6 +203,28 @@ class ApiTest {
         var l = new Loja();
         assertThat(new Pessoa().cria("/conta", Map.of("negocio", "Outra", "ramo", "pet", "email", l.email, "senha", "senha-de-teste")).erro()).isEqualTo("Esse e-mail já tem conta.");
         assertThat(new Pessoa().cria("/conta", Map.of("negocio", "Outra", "ramo", "pet", "email", "a@teste.local", "senha", "curta")).codigo).isEqualTo(400);
+    }
+
+    /* ---------- pedidos feitos pra derrubar ---------- */
+
+    @Test
+    void corpoGiganteEBarradoAntesDeSerLido() {
+        String grande = "{\"email\":\"" + "a".repeat(200_000) + "\",\"senha\":\"x\"}";
+        assertThat(new Pessoa().cria("/entrar", grande).codigo).isEqualTo(413);
+        // sem dizer o tamanho antes
+        var semTamanho = BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(grande.getBytes(StandardCharsets.UTF_8)));
+        assertThat(new Pessoa().envia("POST", "/entrar", semTamanho).codigo).isEqualTo(413);
+    }
+
+    @Test
+    void todaRespostaSaiComCabecalhosDeProtecao() {
+        var l = new Loja();
+        for (var r : List.of(l.le("/base"), new Pessoa().le("/base"), new Pessoa().le("/publico/" + l.link), new Pessoa().cria("/entrar", "x".repeat(50_000)))) {
+            var h = r.crua.headers();
+            assertThat(h.firstValue("X-Content-Type-Options")).contains("nosniff");
+            assertThat(h.firstValue("Cache-Control")).contains("no-store");
+            assertThat(h.firstValue("Content-Security-Policy").orElse("")).contains("default-src 'none'");
+        }
     }
 
     /* ---------- um negócio não vê o outro ---------- */
