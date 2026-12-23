@@ -2,7 +2,7 @@
 
 Servidor da Caderneta: agenda, clientes e caixa para negócios locais. Um servidor e um banco atendem vários negócios, e cada um só enxerga os próprios dados.
 
-Java 21, Spring Boot 3.5, PostgreSQL 17 e Flyway. As telas ficam em [caderneta-web](https://github.com/AlvaroMGueiros/caderneta-web).
+Java 21, Spring Boot 4.2, PostgreSQL 17 e Flyway. As telas ficam em [caderneta-web](https://github.com/AlvaroMGueiros/caderneta-web).
 
 ## Rodar no computador
 
