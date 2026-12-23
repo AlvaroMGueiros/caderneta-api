@@ -1,0 +1,42 @@
+server:
+  port: ${PORT:8090}
+  address: ${ENDERECO:127.0.0.1}
+  forward-headers-strategy: native
+  shutdown: graceful
+  compression:
+    enabled: true
+    mime-types: application/json
+  error:
+    include-message: never
+
+spring:
+  application.name: caderneta-api
+  main.banner-mode: "off"
+  datasource:
+    url: ${BANCO_URL:jdbc:postgresql://127.0.0.1:5434/caderneta}
+    username: ${BANCO_USUARIO:caderneta}
+    password: ${BANCO_SENHA:}
+    hikari:
+      maximum-pool-size: 5
+      # toda conexão do app abre mão dos poderes de dono: sem isso as regras por negócio não valeriam
+      connection-init-sql: set role caderneta_app
+  flyway:
+    # conexão própria, como dono das tabelas
+    url: ${spring.datasource.url}
+    user: ${spring.datasource.username}
+    password: ${spring.datasource.password}
+  jackson:
+    default-property-inclusion: non_null
+
+caderneta:
+  # criar conta pela internet só quando você ligar
+  cadastro-aberto: ${CADASTRO_ABERTO:false}
+  cookie-seguro: ${COOKIE_SEGURO:true}
+  limites: true
+  sessao-dias: 30
+
+---
+spring.config.activate.on-profile: local
+caderneta:
+  cadastro-aberto: true
+  cookie-seguro: false
