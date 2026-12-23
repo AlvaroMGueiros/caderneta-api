@@ -34,6 +34,8 @@ Os testes falam com o servidor por HTTP e usam o banco `caderneta_teste`.
 
 Dois horários ao mesmo tempo com o mesmo profissional são recusados por uma regra da própria tabela `horas`.
 
+O que protege o servidor, e o que ainda falta, está em [SECURITY.md](SECURITY.md).
+
 ## Rotas
 
 Erros vêm como `{"erro": "texto que pode ir pra tela"}`.
