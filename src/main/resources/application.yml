@@ -3,6 +3,9 @@ server:
   address: ${ENDERECO:127.0.0.1}
   forward-headers-strategy: native
   shutdown: graceful
+  tomcat:
+    connection-timeout: 10s
+    threads.max: 50
   compression:
     enabled: true
     mime-types: application/json
@@ -19,7 +22,8 @@ spring:
     hikari:
       maximum-pool-size: 5
       # toda conexão do app abre mão dos poderes de dono: sem isso as regras por negócio não valeriam
-      connection-init-sql: set role caderneta_app
+      # e nenhuma consulta fica pendurada segurando as outras
+      connection-init-sql: set role caderneta_app; set statement_timeout = '10s'; set lock_timeout = '5s'
   flyway:
     # conexão própria, como dono das tabelas
     url: ${spring.datasource.url}

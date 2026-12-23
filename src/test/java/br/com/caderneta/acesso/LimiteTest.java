@@ -1,5 +1,6 @@
 package br.com.caderneta.acesso;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -29,5 +30,12 @@ class LimiteTest {
         assertThatCode(() -> limite.conta("b", 3, Duration.ofMinutes(15))).doesNotThrowAnyException();
         agora[0] = agora[0].plus(Duration.ofMinutes(16));
         assertThatCode(() -> limite.conta("a", 3, Duration.ofMinutes(15))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void trocarOFimDoIpv6NaoRendeTentativaNova() {
+        assertThat(Limite.rede("2001:db8:1:1::1")).isEqualTo(Limite.rede("2001:db8:1:1:ffff::9")).isNotEqualTo(Limite.rede("2001:db8:1:2::1"));
+        assertThat(Limite.rede("203.0.113.7")).isEqualTo("203.0.113.7");
+        assertThat(Limite.rede("::ffff:203.0.113.7")).isEqualTo("203.0.113.7");
     }
 }

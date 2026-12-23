@@ -54,14 +54,14 @@ class AcessoController {
     @PostMapping("/conta")
     ResponseEntity<Void> conta(@Valid @RequestBody NovaConta c, HttpServletRequest pedido) {
         if (!ajustes.cadastroAberto()) throw new Erro(HttpStatus.FORBIDDEN, "O cadastro está fechado no momento.");
-        limite.conta("conta " + pedido.getRemoteAddr(), 5, Duration.ofHours(1));
+        limite.conta("conta " + Limite.origem(pedido), 5, Duration.ofHours(1));
         return comCookie(HttpStatus.CREATED, acesso.criarConta(c.negocio, c.ramo, c.email, c.senha), Duration.ofDays(ajustes.sessaoDias()));
     }
 
     @PostMapping("/entrar")
     ResponseEntity<Void> entrar(@Valid @RequestBody Entrada e, HttpServletRequest pedido) {
-        limite.conta("ip " + pedido.getRemoteAddr(), 50, Duration.ofMinutes(15));
-        limite.conta("login " + pedido.getRemoteAddr() + " " + e.email.strip().toLowerCase(), 10, Duration.ofMinutes(15));
+        limite.conta("ip " + Limite.origem(pedido), 50, Duration.ofMinutes(15));
+        limite.conta("login " + Limite.origem(pedido) + " " + e.email.strip().toLowerCase(), 10, Duration.ofMinutes(15));
         return comCookie(HttpStatus.NO_CONTENT, acesso.entrar(e.email, e.senha), Duration.ofDays(ajustes.sessaoDias()));
     }
 
