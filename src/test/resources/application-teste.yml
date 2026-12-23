@@ -1,0 +1,9 @@
+spring:
+  datasource:
+    url: ${BANCO_TESTE_URL:jdbc:postgresql://127.0.0.1:5434/caderneta_teste}
+    username: ${BANCO_TESTE_USUARIO:caderneta}
+    password: ${BANCO_TESTE_SENHA:}
+caderneta:
+  cadastro-aberto: true
+  cookie-seguro: false
+  limites: false
