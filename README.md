@@ -2,7 +2,7 @@
 
 Servidor da Caderneta: agenda, clientes e caixa para negócios locais. Um servidor e um banco atendem vários negócios, e cada um só enxerga os próprios dados.
 
-Java 21, Spring Boot 3.5, PostgreSQL 17 e Flyway. As telas ficam em [caderneta-web](https://github.com/AlvaroMGueiros/caderneta-web).
+Java 21, Spring Boot 4.2, PostgreSQL 17 e Flyway. As telas ficam em [caderneta-web](https://github.com/AlvaroMGueiros/caderneta-web).
 
 ## Rodar no computador
 
@@ -34,6 +34,8 @@ Os testes falam com o servidor por HTTP e usam o banco `caderneta_teste`.
 
 Dois horários ao mesmo tempo com o mesmo profissional são recusados por uma regra da própria tabela `horas`.
 
+O que protege o servidor, e o que ainda falta, está em [SECURITY.md](SECURITY.md).
+
 ## Rotas
 
 Erros vêm como `{"erro": "texto que pode ir pra tela"}`.
@@ -41,6 +43,7 @@ Erros vêm como `{"erro": "texto que pode ir pra tela"}`.
 | Rota | Para quê |
 |---|---|
 | `POST /api/conta`, `/api/entrar`, `/api/sair` | conta e sessão, em cookie `HttpOnly` |
+| `POST /api/senha` | troca a senha e derruba as outras sessões |
 | `GET /api/base` | tudo o que o painel mostra |
 | `PATCH /api/negocio` | nome, horário de funcionamento e meta |
 | `POST` e `PUT /api/clientes`, `/servicos`, `/profissionais` | cadastros |

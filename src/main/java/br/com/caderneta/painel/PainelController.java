@@ -68,7 +68,7 @@ class PainelController {
 
     record ProfIn(@NotBlank(message = "Escreva o nome.") @Size(max = 80, message = "Use um nome mais curto.") String nome,
             @Size(max = 80, message = "Use um texto mais curto.") String papel,
-            @NotNull(message = "A comissão vai de 0 a 100.") @DecimalMin(value = "0", message = "A comissão vai de 0 a 100.") @DecimalMax(value = "1", message = "A comissão vai de 0 a 100.") BigDecimal comissao,
+            @NotNull(message = "A comissão vai de 0 a 100.") @DecimalMin(value = "0", message = "A comissão vai de 0 a 100.") @DecimalMax(value = "1", message = "A comissão vai de 0 a 100.") @Digits(integer = 1, fraction = 4, message = "A comissão vai de 0 a 100.") BigDecimal comissao,
             @NotEmpty(message = "Marque pelo menos um dia de trabalho.") List<@NotNull(message = "Confira os dias.") @Min(value = 0, message = "Confira os dias.") @Max(value = 6, message = "Confira os dias.") Integer> dias) {
     }
 
@@ -216,6 +216,7 @@ class PainelController {
     @PostMapping("/horas")
     @ResponseStatus(HttpStatus.CREATED)
     Hora marcar(@RequestAttribute("negocio") UUID negocio, @Valid @RequestBody HoraIn d) {
+        Agenda.diaPossivel(d.dia);
         return banco.no(negocio, sql -> {
             var s = Leitura.servico(sql, d.servicoId);
             var p = Leitura.profissional(sql, d.profId);
@@ -233,6 +234,7 @@ class PainelController {
     /** Remarcar ou arrastar. Preço e comissão combinados só mudam se mudar o serviço ou a pessoa. */
     @PutMapping("/horas/{id}")
     Hora remarcar(@RequestAttribute("negocio") UUID negocio, @PathVariable UUID id, @Valid @RequestBody HoraIn d) {
+        Agenda.diaPossivel(d.dia);
         return banco.no(negocio, sql -> {
             var antes = Leitura.hora(sql, id);
             if (antes.status() != Status.marcado && antes.status() != Status.chegou) {
@@ -285,6 +287,7 @@ class PainelController {
     @PostMapping("/gastos")
     @ResponseStatus(HttpStatus.CREATED)
     Gasto lancar(@RequestAttribute("negocio") UUID negocio, @Valid @RequestBody GastoIn d) {
+        Agenda.diaPossivel(d.dia);
         return banco.no(negocio, sql -> {
             UUID id = sql.sql("insert into gastos (negocio_id, dia, descricao, valor) values (negocio_atual(), :dia, :desc, :valor) returning id")
                     .param("dia", d.dia).param("desc", d.desc.strip()).param("valor", d.valor).query(UUID.class).single();

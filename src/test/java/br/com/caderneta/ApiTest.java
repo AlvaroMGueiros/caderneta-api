@@ -1,13 +1,18 @@
 package br.com.caderneta;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -28,8 +33,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** Conversa com o servidor por HTTP, com o Postgres de verdade. Cada teste cria os próprios negócios. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
@@ -53,11 +58,11 @@ class ApiTest {
 
     record Resposta(int codigo, JsonNode corpo, HttpResponse<String> crua) {
         String erro() {
-            return corpo.path("erro").asText();
+            return corpo.path("erro").asString();
         }
 
         String id() {
-            return corpo.path("id").asText();
+            return corpo.path("id").asString();
         }
     }
 
@@ -67,9 +72,13 @@ class ApiTest {
         String cookie;
 
         Resposta manda(String metodo, String rota, Object corpo) {
+            return envia(metodo, rota, corpo == null ? BodyPublishers.noBody() : BodyPublishers.ofString(corpo instanceof String s ? s : json.writeValueAsString(corpo)));
+        }
+
+        Resposta envia(String metodo, String rota, BodyPublisher corpo) {
             try {
                 var p = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + porta + "/api" + rota))
-                        .method(metodo, corpo == null ? BodyPublishers.noBody() : BodyPublishers.ofString(corpo instanceof String s ? s : json.writeValueAsString(corpo)))
+                        .method(metodo, corpo)
                         .header("Content-Type", "application/json");
                 if (cookie != null) p.header("Cookie", cookie);
                 var r = http.send(p.build(), BodyHandlers.ofString());
@@ -103,7 +112,7 @@ class ApiTest {
 
         Loja() {
             assertThat(cria("/conta", Map.of("negocio", "Barbearia do Zé", "ramo", "barbearia", "email", email, "senha", "senha-de-teste")).codigo).isEqualTo(201);
-            link = le("/base").corpo.path("link").asText();
+            link = le("/base").corpo.path("link").asString();
             servico = cria("/servicos", Map.of("nome", "Corte", "min", 30, "preco", 40)).id();
             prof = cria("/profissionais", Map.of("nome", "Tiago Mendes", "papel", "Corte", "comissao", 0.4, "dias", TODO_DIA)).id();
             cliente = cria("/clientes", Map.of("nome", "Ana Lima", "tel", "(87) 90000-0001")).id();
@@ -127,7 +136,7 @@ class ApiTest {
         List<Integer> vagas(LocalDate dia) {
             var l = new ArrayList<Integer>();
             for (var d : new Pessoa().le("/publico/" + link + "/vagas?servico=" + servico).corpo) {
-                if (d.path("dia").asText().equals(dia.toString())) d.path("vagas").forEach(v -> l.add(v.asInt()));
+                if (d.path("dia").asString().equals(dia.toString())) d.path("vagas").forEach(v -> l.add(v.asInt()));
             }
             return l;
         }
@@ -139,8 +148,8 @@ class ApiTest {
     void contaNovaEntraSaiEVolta() {
         var l = new Loja();
         var base = l.le("/base").corpo;
-        assertThat(base.path("negocio").asText()).isEqualTo("Barbearia do Zé");
-        assertThat(base.path("link").asText()).startsWith("barbearia-do-ze");
+        assertThat(base.path("negocio").asString()).isEqualTo("Barbearia do Zé");
+        assertThat(base.path("link").asString()).startsWith("barbearia-do-ze");
         assertThat(base.path("servicos")).hasSize(1);
 
         String velho = l.cookie;
@@ -198,6 +207,63 @@ class ApiTest {
         assertThat(new Pessoa().cria("/conta", Map.of("negocio", "Outra", "ramo", "pet", "email", "a@teste.local", "senha", "curta")).codigo).isEqualTo(400);
     }
 
+    @Test
+    void trocarSenhaDerrubaQuemEstavaDentro() {
+        var l = new Loja();
+        var intruso = l.novaAba();
+        assertThat(l.cria("/senha", Map.of("atual", "chute-errado-aqui", "nova", "senha-nova-de-teste")).codigo).isEqualTo(400);
+        assertThat(intruso.le("/base").codigo).isEqualTo(200);
+        assertThat(l.cria("/senha", Map.of("atual", "senha-de-teste", "nova", "senha-nova-de-teste")).codigo).isEqualTo(204);
+        assertThat(l.le("/base").codigo).as("quem trocou continua").isEqualTo(200);
+        assertThat(intruso.le("/base").codigo).as("os outros caem").isEqualTo(401);
+        assertThat(new Pessoa().cria("/entrar", Map.of("email", l.email, "senha", "senha-de-teste")).codigo).isEqualTo(401);
+    }
+
+    /* ---------- pedidos feitos pra derrubar ---------- */
+
+    @Test
+    void corpoGiganteEBarradoAntesDeSerLido() {
+        String grande = "{\"email\":\"" + "a".repeat(200_000) + "\",\"senha\":\"x\"}";
+        assertThat(new Pessoa().cria("/entrar", grande).codigo).isEqualTo(413);
+        // sem dizer o tamanho antes
+        var semTamanho = BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(grande.getBytes(StandardCharsets.UTF_8)));
+        assertThat(new Pessoa().envia("POST", "/entrar", semTamanho).codigo).isEqualTo(413);
+    }
+
+    @Test
+    void numeroMaliciosoNaoPrendeOServidor() {
+        var l = new Loja();
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+            String numero = "1".repeat(15_000);
+            assertThat(l.cria("/servicos", "{\"nome\":\"x\",\"min\":30,\"preco\":\"" + numero + "x\"}").codigo).isEqualTo(400);
+            assertThat(l.cria("/profissionais", "{\"nome\":\"x\",\"comissao\":1e-5000000,\"dias\":[1]}").codigo).isEqualTo(400);
+            assertThat(l.cria("/servicos", "{\"nome\":\"x\",\"min\":30,\"preco\":1e900000000}").codigo).isEqualTo(400);
+        });
+    }
+
+    @Test
+    void dataAbsurdaESituacaoPorNumeroSaoRecusadas() {
+        var l = new Loja();
+        for (String dia : List.of("+5000000-01-01", "0001-01-01", "2100-01-01")) {
+            assertThat(l.cria("/gastos", Map.of("dia", dia, "desc", "x", "valor", 1)).codigo).as(dia).isEqualTo(400);
+        }
+        assertThat(l.cria("/horas", l.hora(LocalDate.of(9999, 12, 31), 600)).codigo).isEqualTo(400);
+        String id = l.cria("/horas", l.hora(HOJE, 600)).id();
+        assertThat(l.muda("/horas/" + id, l.hora(LocalDate.of(9999, 12, 31), 600)).codigo).isEqualTo(400);
+        assertThat(l.muda("/horas/" + id + "/status", "{\"status\":2,\"pag\":\"Pix\"}").codigo).isEqualTo(400);
+    }
+
+    @Test
+    void todaRespostaSaiComCabecalhosDeProtecao() {
+        var l = new Loja();
+        for (var r : List.of(l.le("/base"), new Pessoa().le("/base"), new Pessoa().le("/publico/" + l.link), new Pessoa().cria("/entrar", "x".repeat(50_000)))) {
+            var h = r.crua.headers();
+            assertThat(h.firstValue("X-Content-Type-Options")).contains("nosniff");
+            assertThat(h.firstValue("Cache-Control")).contains("no-store");
+            assertThat(h.firstValue("Content-Security-Policy").orElse("")).contains("default-src 'none'");
+        }
+    }
+
     /* ---------- um negócio não vê o outro ---------- */
 
     @Test
@@ -220,7 +286,7 @@ class ApiTest {
         assertThat(b.cria("/horas", misturada).codigo).isEqualTo(400);
 
         // mesmo telefone em dois negócios não é duplicado
-        assertThat(a.le("/base").corpo.path("clientes").get(0).path("nome").asText()).isEqualTo("Ana Lima");
+        assertThat(a.le("/base").corpo.path("clientes").get(0).path("nome").asString()).isEqualTo("Ana Lima");
     }
 
     @Test
@@ -260,7 +326,7 @@ class ApiTest {
         l.cria("/horas", l.hora(DEPOIS, 660));
         assertThat(l.muda("/horas/" + id, l.hora(DEPOIS, 645)).codigo).isEqualTo(409);
         assertThat(l.muda("/horas/" + id, l.hora(DEPOIS, 615)).corpo.path("ini").asInt()).isEqualTo(615);
-        assertThat(l.muda("/horas/" + id, l.hora(DEPOIS.plusDays(1), 600)).corpo.path("dia").asText()).isEqualTo(DEPOIS.plusDays(1).toString());
+        assertThat(l.muda("/horas/" + id, l.hora(DEPOIS.plusDays(1), 600)).corpo.path("dia").asString()).isEqualTo(DEPOIS.plusDays(1).toString());
     }
 
     @Test
@@ -284,7 +350,7 @@ class ApiTest {
         assertThat(l.muda("/horas/" + hoje + "/status", Map.of("status", "feito")).erro()).isEqualTo("Diga como a pessoa pagou.");
         assertThat(l.muda("/horas/" + hoje + "/status", Map.of("status", "feito", "pag", "Fiado")).codigo).isEqualTo(400);
         assertThat(l.muda("/horas/" + futura + "/status", Map.of("status", "feito", "pag", "Pix")).codigo).isEqualTo(400);
-        assertThat(l.muda("/horas/" + hoje + "/status", Map.of("status", "feito", "pag", "Cartão")).corpo.path("pag").asText()).isEqualTo("Cartão");
+        assertThat(l.muda("/horas/" + hoje + "/status", Map.of("status", "feito", "pag", "Cartão")).corpo.path("pag").asString()).isEqualTo("Cartão");
         assertThat(l.muda("/horas/" + hoje, l.hora(DEPOIS, 700)).codigo).as("concluído não se remarca").isEqualTo(409);
         assertThat(l.manda("DELETE", "/horas/" + hoje, null).codigo).isEqualTo(409);
         assertThat(l.muda("/horas/" + hoje + "/status", Map.of("status", "marcado")).corpo.has("pag")).isFalse();
@@ -298,7 +364,7 @@ class ApiTest {
         assertThat(l.cria("/clientes", Map.of("nome", "Bia", "tel", "+55 87 90000-0001")).erro()).isEqualTo("Esse telefone já é de Ana Lima.");
         assertThat(l.cria("/clientes", Map.of("nome", "Sem telefone")).codigo).isEqualTo(201);
         assertThat(l.cria("/clientes", Map.of("nome", "Também sem")).codigo).isEqualTo(201);
-        assertThat(l.muda("/clientes/" + l.cliente, Map.of("nome", "Ana Lima", "tel", "87900000001", "nota", "Chega cedo")).corpo.path("nota").asText()).isEqualTo("Chega cedo");
+        assertThat(l.muda("/clientes/" + l.cliente, Map.of("nome", "Ana Lima", "tel", "87900000001", "nota", "Chega cedo")).corpo.path("nota").asString()).isEqualTo("Chega cedo");
     }
 
     @Test
@@ -318,8 +384,8 @@ class ApiTest {
         l.manda("PATCH", "/negocio", Map.of("nome", "Barbearia Central"));
         var base = l.le("/base").corpo;
         assertThat(base.path("meta").asDouble()).isEqualTo(13500);
-        assertThat(base.path("negocio").asText()).isEqualTo("Barbearia Central");
-        assertThat(base.path("link").asText()).as("trocar o nome não quebra o link já divulgado").isEqualTo(l.link);
+        assertThat(base.path("negocio").asString()).isEqualTo("Barbearia Central");
+        assertThat(base.path("link").asString()).as("trocar o nome não quebra o link já divulgado").isEqualTo(l.link);
         assertThat(base.path("gastos").get(0).path("valor").asDouble()).isEqualTo(89.9);
         assertThat(l.manda("DELETE", "/gastos/" + g, null).codigo).isEqualTo(204);
         assertThat(l.le("/base").corpo.path("gastos")).isEmpty();
@@ -357,7 +423,7 @@ class ApiTest {
         var l = new Loja();
         var r = new Pessoa().cria("/publico/" + l.link + "/marcar", l.pedido(DEPOIS, 600, "(87) 90000-0002"));
         assertThat(r.codigo).isEqualTo(201);
-        assertThat(r.corpo.path("prof").asText()).isEqualTo("Tiago");
+        assertThat(r.corpo.path("prof").asString()).isEqualTo("Tiago");
         var base = l.le("/base").corpo;
         assertThat(base.path("horas").get(0).path("peloLink").asBoolean()).isTrue();
         assertThat(base.path("clientes")).hasSize(2);
@@ -366,7 +432,7 @@ class ApiTest {
         assertThat(new Pessoa().cria("/publico/" + l.link + "/marcar", l.pedido(DEPOIS, 660, "87 90000-0001")).codigo).isEqualTo(201);
         base = l.le("/base").corpo;
         assertThat(base.path("clientes")).hasSize(2);
-        assertThat(base.path("clientes").get(0).path("nome").asText()).isEqualTo("Ana Lima");
+        assertThat(base.path("clientes").get(0).path("nome").asString()).isEqualTo("Ana Lima");
     }
 
     @Test

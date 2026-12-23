@@ -75,7 +75,8 @@ class PublicoController {
     }
 
     @GetMapping
-    Pagina pagina(@PathVariable String link) {
+    Pagina pagina(@PathVariable String link, HttpServletRequest pedido) {
+        freio(pedido);
         var n = negocio(link);
         return banco.no(n.id(), sql -> new Pagina(n.nome(), n.ramo(), Leitura.servicos(sql),
                 Leitura.profissionais(sql).stream().map(p -> new Pessoa(p.id(), primeiroNome(p))).toList()));
@@ -83,7 +84,8 @@ class PublicoController {
 
     /** Sem profissional, junta os horários de todos. */
     @GetMapping("/vagas")
-    List<Vagas> vagas(@PathVariable String link, @RequestParam UUID servico, @RequestParam(required = false) UUID prof) {
+    List<Vagas> vagas(@PathVariable String link, @RequestParam UUID servico, @RequestParam(required = false) UUID prof, HttpServletRequest pedido) {
+        freio(pedido);
         var n = negocio(link);
         var agora = agora(n);
         return banco.no(n.id(), sql -> {
@@ -102,7 +104,7 @@ class PublicoController {
     @PostMapping("/marcar")
     @ResponseStatus(HttpStatus.CREATED)
     Marcado marcar(@PathVariable String link, @Valid @RequestBody Pedido d, HttpServletRequest pedido) {
-        limite.conta("marcar " + pedido.getRemoteAddr(), 20, Duration.ofHours(1));
+        limite.conta("marcar " + Limite.origem(pedido), 20, Duration.ofHours(1));
         String tel = Textos.telefone(d.tel, true);
         String nome = d.nome.strip();
         if (nome.length() < 2) throw Erro.invalido("Escreva seu nome.");
@@ -131,6 +133,11 @@ class PublicoController {
                     .param("min", s.min()).param("preco", s.preco()).param("comissao", p.comissao()).update();
             return new Marcado(s.nome(), primeiroNome(p), d.dia, d.ini);
         });
+    }
+
+    /** Folgado pra quem está escolhendo horário, curto pra quem está copiando a agenda. */
+    private void freio(HttpServletRequest pedido) {
+        limite.conta("ler " + Limite.origem(pedido), 120, Duration.ofMinutes(1));
     }
 
     /** Quem já tem cadastro continua como está: um desconhecido com o telefone não muda o nome de ninguém. */

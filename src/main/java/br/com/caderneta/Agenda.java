@@ -31,6 +31,12 @@ public final class Agenda {
         return livres;
     }
 
+    /** Um ano digitado errado não entra na agenda nem no caixa. */
+    public static LocalDate diaPossivel(LocalDate dia) {
+        if (dia.getYear() < 2000 || dia.getYear() > 2099) throw Erro.invalido("Confira o ano dessa data.");
+        return dia;
+    }
+
     /** Uma marcação por vez em cada dia do negócio. Solta sozinho no fim da transação. */
     public static void reserva(JdbcClient sql, UUID negocio, LocalDate dia) {
         sql.sql("select pg_advisory_xact_lock(hashtextextended(:c, 0))").param("c", negocio + " " + dia).query((r, i) -> true).single();

@@ -2,6 +2,7 @@ package br.com.caderneta.acesso;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.UUID;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -9,6 +10,7 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,6 +41,10 @@ class AcessoController {
             @NotBlank(message = "Escreva a senha.") @Size(max = 200, message = "E-mail ou senha não conferem.") String senha) {
     }
 
+    record TrocaSenha(@NotBlank(message = "Escreva a senha atual.") @Size(max = 200, message = "A senha atual não confere.") String atual,
+            @NotNull(message = "Crie uma senha.") @Size(min = 10, max = 72, message = "A senha precisa de 10 a 72 caracteres.") String nova) {
+    }
+
     private final Acesso acesso;
     private final Ajustes ajustes;
     private final Limite limite;
@@ -54,15 +60,21 @@ class AcessoController {
     @PostMapping("/conta")
     ResponseEntity<Void> conta(@Valid @RequestBody NovaConta c, HttpServletRequest pedido) {
         if (!ajustes.cadastroAberto()) throw new Erro(HttpStatus.FORBIDDEN, "O cadastro está fechado no momento.");
-        limite.conta("conta " + pedido.getRemoteAddr(), 5, Duration.ofHours(1));
+        limite.conta("conta " + Limite.origem(pedido), 5, Duration.ofHours(1));
         return comCookie(HttpStatus.CREATED, acesso.criarConta(c.negocio, c.ramo, c.email, c.senha), Duration.ofDays(ajustes.sessaoDias()));
     }
 
     @PostMapping("/entrar")
     ResponseEntity<Void> entrar(@Valid @RequestBody Entrada e, HttpServletRequest pedido) {
-        limite.conta("ip " + pedido.getRemoteAddr(), 50, Duration.ofMinutes(15));
-        limite.conta("login " + pedido.getRemoteAddr() + " " + e.email.strip().toLowerCase(), 10, Duration.ofMinutes(15));
+        limite.conta("ip " + Limite.origem(pedido), 50, Duration.ofMinutes(15));
+        limite.conta("login " + Limite.origem(pedido) + " " + e.email.strip().toLowerCase(), 10, Duration.ofMinutes(15));
         return comCookie(HttpStatus.NO_CONTENT, acesso.entrar(e.email, e.senha), Duration.ofDays(ajustes.sessaoDias()));
+    }
+
+    @PostMapping("/senha")
+    ResponseEntity<Void> senha(@RequestAttribute("usuario") UUID usuario, @Valid @RequestBody TrocaSenha s) {
+        limite.conta("senha " + usuario, 10, Duration.ofMinutes(15));
+        return comCookie(HttpStatus.NO_CONTENT, acesso.trocarSenha(usuario, s.atual, s.nova), Duration.ofDays(ajustes.sessaoDias()));
     }
 
     @PostMapping("/sair")
